@@ -1,0 +1,398 @@
+GLOBAL KAROBAR - API GUIDE FOR THE MOBILE APP
+=============================================
+
+These are the same backend APIs the website (globalkarobar.com.np) uses.
+Every URL below is written in full. Request bodies are exactly what the
+website sends today.
+
+
+1. BASICS
+---------
+
+Base URL
+    https://api.globalkarobar.com/api/v1/en
+
+Request format
+    Send JSON with header:   Content-Type: application/json
+
+Authentication
+    1) Call POST /login (section 3) and read  data.token  from the response.
+    2) Save the token on the device (secure storage).
+    3) Send it on every endpoint marked [AUTH]:
+           Authorization: Bearer <token>
+    4) If any [AUTH] call returns HTTP 401, the token is expired or invalid:
+       delete it and send the user to the login screen.
+
+Response format (all endpoints)
+    Success:
+        { "success": true,  "message": "...", "data": <payload> }
+    Error:
+        { "success": false, "message": "...", "error": <details> }
+
+    The payload is always inside "data". List endpoints wrap it once more:
+        { "success": true, "data": { "data": [ ...items ], "pagination": {
+              "total": 120, "page": 1, "limit": 20, "pages": 6 } } }
+
+Pagination (list endpoints)
+    ?page=1&limit=20      page starts at 1
+
+
+2. QUICK LIST OF ALL ENDPOINTS
+------------------------------
+
+[AUTH] = needs  Authorization: Bearer <token>
+
+Auth & account
+    POST   https://api.globalkarobar.com/api/v1/en/signup
+    POST   https://api.globalkarobar.com/api/v1/en/login
+    POST   https://api.globalkarobar.com/api/v1/en/forgot-password
+    POST   https://api.globalkarobar.com/api/v1/en/verifyOTP/{otp}
+    POST   https://api.globalkarobar.com/api/v1/en/reset-password            (OTP token)
+    GET    https://api.globalkarobar.com/api/v1/en/profile                   [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/user/{userId}             [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/user/change-password      [AUTH]
+
+Home & catalog (public)
+    GET    https://api.globalkarobar.com/api/v1/en/banner
+    GET    https://api.globalkarobar.com/api/v1/en/category
+    GET    https://api.globalkarobar.com/api/v1/en/product
+    GET    https://api.globalkarobar.com/api/v1/en/product/{productId}
+    GET    https://api.globalkarobar.com/api/v1/en/productbyslug/{slug}
+    GET    https://api.globalkarobar.com/api/v1/en/productbycatslug/{categorySlug}
+    GET    https://api.globalkarobar.com/api/v1/en/aboutus
+    GET    https://api.globalkarobar.com/api/v1/en/returnpolicy
+
+Cart
+    GET    https://api.globalkarobar.com/api/v1/en/mycart                    [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/cart                      [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/cart/{cartId}             [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/removeproductfroncart/{cartId}  [AUTH]
+
+Checkout & payment
+    GET    https://api.globalkarobar.com/api/v1/en/bank                      [AUTH]
+    GET    https://api.globalkarobar.com/api/v1/en/coupons-list              [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/transactions              [AUTH]
+
+Orders & reviews
+    GET    https://api.globalkarobar.com/api/v1/en/myorder?page=1&limit=10   [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/order/{orderId}           [AUTH]
+    GET    https://api.globalkarobar.com/api/v1/en/prdtoreview               [AUTH]
+    GET    https://api.globalkarobar.com/api/v1/en/myreview                  [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/review                    [AUTH]
+
+Chat with seller
+    GET    https://api.globalkarobar.com/api/v1/en/conversation?userId={sellerId}  [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/group                     [AUTH]
+    POST   https://api.globalkarobar.com/api/v1/en/message/{sellerId}        [AUTH]
+
+Notifications
+    GET    https://api.globalkarobar.com/api/v1/en/notification              [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/notification/{id}         [AUTH]
+    PATCH  https://api.globalkarobar.com/api/v1/en/bulkread                  [AUTH]
+    DELETE https://api.globalkarobar.com/api/v1/en/notification              [AUTH]
+
+Other (public)
+    POST   https://api.globalkarobar.com/api/v1/en/contactus
+    POST   https://api.globalkarobar.com/api/v1/en/newsletter
+
+
+3. AUTH & ACCOUNT - DETAILS
+---------------------------
+
+Sign up
+    POST https://api.globalkarobar.com/api/v1/en/signup
+    Body:
+        {
+          "email": "ram@shop.com",
+          "password": "Secret@123",
+          "phone": "9812345678",
+          "role": "RETAILER",
+          "commonInfo": { "personalInfo": { "fullName": "Ram Sharma" } },
+          "organizationInformation": {
+            "organizationName": "Ram Traders",
+            "organizationType": "RETAILER"
+          }
+        }
+    Phone rule used on the website: 98XXXXXXXX (optional +977 prefix).
+
+Login
+    POST https://api.globalkarobar.com/api/v1/en/login
+    Body:
+        { "username": "ram@shop.com", "password": "Secret@123" }
+    Response data:
+        { "token": "<JWT>",
+          "user": { "role": "RETAILER", "fullName": "...", "profileImage": "..." } }
+    Note: the website only allows role "RETAILER" to log in. Do the same check.
+    The JWT payload contains the user id as  "id"  (needed for PATCH /user/{userId}).
+
+Forgot password (3 steps)
+    1) POST https://api.globalkarobar.com/api/v1/en/forgot-password
+           Body: { "email": "ram@shop.com" }          -> an OTP is emailed
+    2) POST https://api.globalkarobar.com/api/v1/en/verifyOTP/{otp}
+           Example: .../verifyOTP/123456   (no body)
+           Response data = an OTP token (string). Keep it for step 3.
+    3) POST https://api.globalkarobar.com/api/v1/en/reset-password
+           Header: Authorization: Bearer <OTP token from step 2>
+           Body:   { "newPassword": "NewSecret@123" }
+
+My profile                                                     [AUTH]
+    GET https://api.globalkarobar.com/api/v1/en/profile
+    Useful fields in data:
+        _id, phone, email,
+        commonInfo.personalInfo.fullName,
+        commonInfo.contactInfo.shippingAddress.{address, city, state, zip}
+
+Update profile / shipping address                               [AUTH]
+    PATCH https://api.globalkarobar.com/api/v1/en/user/{userId}
+    Body:
+        {
+          "phone": "9812345678",
+          "commonInfo": {
+            "personalInfo": { "fullName": "Ram Sharma" },
+            "contactInfo": {
+              "shippingAddress": {
+                "address": "New Road", "city": "Kathmandu",
+                "state": "Bagmati", "zip": "44600"
+              }
+            }
+          }
+        }
+    The same endpoint saves the push-notification token after login:
+        Body: { "fcmToken": "<Firebase token>" }
+
+Change password                                                 [AUTH]
+    PATCH https://api.globalkarobar.com/api/v1/en/user/change-password
+    Body: { "username": "ram@shop.com", "oldPassword": "...", "password": "..." }
+
+
+4. HOME & CATALOG - DETAILS (no login needed)
+--------------------------------------------
+
+Banners (home slider)
+    GET https://api.globalkarobar.com/api/v1/en/banner
+    Items have: imageUrl, title
+
+Categories
+    GET https://api.globalkarobar.com/api/v1/en/category
+    Items have: _id, name, slug, logo
+
+Products - list, search and filters
+    GET https://api.globalkarobar.com/api/v1/en/product?page=1&limit=20
+    Optional query params (combine as needed):
+        search=<text>                     search by name
+        category=<categoryId>             products in a category
+        differenciator=New Arrival        home sections; other values:
+                       Best Seller | Top Selling | Offer
+    Examples:
+        https://api.globalkarobar.com/api/v1/en/product?search=bag
+        https://api.globalkarobar.com/api/v1/en/product?differenciator=New%20Arrival&limit=6
+    Encode spaces as %20.
+
+Product details
+    GET https://api.globalkarobar.com/api/v1/en/product/{productId}
+    GET https://api.globalkarobar.com/api/v1/en/productbyslug/{slug}
+    Both return:  data.result      = the product
+                  data.reviewList  = latest reviews
+    Important product fields:
+        _id, productName, slug, images[] (image, code = color, sizesAvailable[]),
+        mrpRate, offer (%), priceAfterOffer, stockCount, minimumOrderQuantity,
+        category, createdBy (seller id, used for chat)
+
+    Price to charge:  offer > 0 ? priceAfterOffer : mrpRate
+    Out of stock:     stockCount <= 0
+    Minimum quantity: minimumOrderQuantity
+
+Products by category slug
+    GET https://api.globalkarobar.com/api/v1/en/productbycatslug/{categorySlug}
+
+Static pages
+    GET https://api.globalkarobar.com/api/v1/en/aboutus
+    GET https://api.globalkarobar.com/api/v1/en/returnpolicy
+
+
+5. CART - DETAILS                                               [AUTH]
+-----------------
+
+Get my cart
+    GET https://api.globalkarobar.com/api/v1/en/mycart
+    data: { _id (cartId), productList: [ { _id (cart row id), product{...},
+            quantity, size, color, purchaseRate, totalAmount } ], totalAmount }
+    Returns 404 when the user has no cart yet - treat as an empty cart.
+
+Add to cart (new product)
+    POST https://api.globalkarobar.com/api/v1/en/cart
+    Body:
+        {
+          "productList": [
+            { "product": "<productId>", "quantity": 20, "size": "L",
+              "color": "<image code>", "purchaseRate": 450, "totalAmount": 9000 }
+          ]
+        }
+    Tip: call GET /mycart first; if the product is already there, update the
+    quantity with PATCH instead of adding it again.
+
+Update quantities
+    PATCH https://api.globalkarobar.com/api/v1/en/cart/{cartId}
+    Body: the FULL product list with new quantities
+        {
+          "productList": [
+            { "product": "<productId>", "quantity": 25, "size": "L", "color": "...",
+              "purchaseRate": 450, "totalAmount": 11250 }
+          ],
+          "totalAmount": 11250
+        }
+
+Remove items
+    POST https://api.globalkarobar.com/api/v1/en/removeproductfroncart/{cartId}
+    Body (remove by cart row id - recommended):
+        { "cartItemIds": ["<cart row _id>"] }
+    or (remove by product id):
+        { "productIds": ["<productId>"] }
+
+
+6. CHECKOUT & PAYMENT - DETAILS                                 [AUTH]
+-------------------------------
+
+Payment is by bank QR. The user pays outside the app, then uploads a
+screenshot of the payment with the order.
+
+Bank / QR details
+    GET https://api.globalkarobar.com/api/v1/en/bank
+    data.banks = list. Use the one with  isActive = true.
+    Fields: bankName, bankBranch, accountHolderName, accountNumber, bankQR (image URL)
+
+My coupons
+    GET https://api.globalkarobar.com/api/v1/en/coupons-list
+    data.data = list; each item has  coupon: { code, discountValue (%),
+    minimumPurchase, startDate, endDate, isActive }.
+    Skip items where coupon is null or coupon.isActive is false.
+
+Place order
+    POST https://api.globalkarobar.com/api/v1/en/transactions
+    Body:
+        {
+          "cartId": "<cartId>",                 // omit for "Buy Now" (not from cart)
+          "date": "10/12/2026, 2:30:00 PM",
+          "transactionImage": "data:image/jpeg;base64,/9j/4AAQ...",
+          "productList": [
+            { "product": "<productId>", "size": "L", "color": "...",
+              "mrpRate": 450, "quantity": 20, "totalAmount": 9000 }
+          ],
+          "isCouponApplied": true,              // only when a coupon is used
+          "coupon": "SAVE10"                    // coupon code
+        }
+    - transactionImage = the payment screenshot as a base64 data URL.
+    - Items in the order are removed from the cart automatically.
+    - Response data.predefinedBillNo = order number to show the user
+      (e.g. TRANS0000123).
+
+
+7. ORDERS & REVIEWS - DETAILS                                   [AUTH]
+-----------------------------
+
+My orders
+    GET https://api.globalkarobar.com/api/v1/en/myorder?page=1&limit=10
+
+Cancel an order
+    PATCH https://api.globalkarobar.com/api/v1/en/order/{orderId}
+    Body: { "deliveryStatus": "CANCELLED" }
+
+Products waiting for my review
+    GET https://api.globalkarobar.com/api/v1/en/prdtoreview
+
+My reviews
+    GET https://api.globalkarobar.com/api/v1/en/myreview
+
+Write a review
+    POST https://api.globalkarobar.com/api/v1/en/review
+    Body: { "product": "<productId>", "reviewerRating": 5, "comment": "Good quality" }
+
+
+8. CHAT WITH SELLER - DETAILS                                   [AUTH]
+-----------------------------
+
+{sellerId} = product.createdBy
+
+Open chat
+    GET https://api.globalkarobar.com/api/v1/en/conversation?userId={sellerId}
+    If data is empty or data.participants has fewer than 2 users, create it:
+    POST https://api.globalkarobar.com/api/v1/en/group
+    Body: { "participants": ["<sellerId>"] }
+
+Send message
+    POST https://api.globalkarobar.com/api/v1/en/message/{sellerId}
+    Body: { "message": "Is this available in red?" }
+
+Messages are in  data.messages  (each has senderId, message).
+A message is "mine" when senderId == my user id.
+New messages from the seller are NOT pushed live today: reload the
+conversation (e.g. every 5 seconds while the chat screen is open).
+
+
+9. NOTIFICATIONS - DETAILS                                      [AUTH]
+--------------------------
+
+List
+    GET https://api.globalkarobar.com/api/v1/en/notification
+    data: { notifications: [ { _id, title, body, date, isRead } ], pagination }
+
+Mark one as read
+    PATCH https://api.globalkarobar.com/api/v1/en/notification/{id}
+    Body: { "isRead": true }
+
+Mark many as read
+    PATCH https://api.globalkarobar.com/api/v1/en/bulkread
+    Body: { "ids": ["<id1>", "<id2>"] }
+
+Delete one or many
+    DELETE https://api.globalkarobar.com/api/v1/en/notification
+    Body: { "id": ["<id1>", "<id2>"] }
+
+Push notifications use Firebase Cloud Messaging. After login, get the FCM
+token on the device and save it with  PATCH /user/{userId}  { "fcmToken": "..." }.
+
+
+10. OTHER (no login needed)
+---------------------------
+
+Contact us
+    POST https://api.globalkarobar.com/api/v1/en/contactus
+    Body: { "name": "...", "email": "...", "contact": "98XXXXXXXX",
+            "address": "...", "subject": "...", "message": "..." }
+
+Newsletter
+    POST https://api.globalkarobar.com/api/v1/en/newsletter
+    Body: { "email": "ram@shop.com" }
+
+
+11. EXAMPLES
+------------
+
+curl - login
+    curl -X POST "https://api.globalkarobar.com/api/v1/en/login" \
+      -H "Content-Type: application/json" \
+      -d '{"username":"ram@shop.com","password":"Secret@123"}'
+
+curl - my cart
+    curl "https://api.globalkarobar.com/api/v1/en/mycart" \
+      -H "Authorization: Bearer <token>"
+
+Flutter (dio)
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.globalkarobar.com/api/v1/en'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (o, h) async {
+      final token = await storage.read(key: 'customer_token');
+      if (token != null) o.headers['Authorization'] = 'Bearer $token';
+      h.next(o);
+    }));
+    final res = await dio.get('/product', queryParameters: {'page': 1, 'limit': 20});
+    final products = res.data['data']['data'];
+
+React Native (axios)
+    const api = axios.create({ baseURL: 'https://api.globalkarobar.com/api/v1/en' });
+    api.interceptors.request.use(async (config) => {
+      const token = await SecureStore.getItemAsync('customer_token');
+      if (token) config.headers.Authorization = `Bearer ${token}`;
+      return config;
+    });
+    const { data } = await api.get('/mycart');
+    const cart = data.data;
