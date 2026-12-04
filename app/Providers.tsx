@@ -15,7 +15,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
             <CartProvider>
                 {children}
                 <Toaster />
-            </CartProvider>;
+            </CartProvider>
         </QueryClientProvider>
     )
 }
