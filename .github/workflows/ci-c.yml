@@ -1,0 +1,75 @@
+name: Website CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build Next.js production image
+        run: docker build --pull -t website:ci .
+
+      - name: Check homepage
+        run: |
+          docker run -d --name website-test -e HOSTNAME=0.0.0.0 -p 127.0.0.1:3000:3000 website:ci
+          trap 'docker rm -f website-test' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-all-errors \
+            --max-time 10 --output /dev/null http://127.0.0.1:3000/ || {
+              docker logs website-test
+              exit 1
+            }
+
+      - name: Publish tested image to Docker Hub
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          image="$DOCKER_USERNAME/karobar_website:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '%s' "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+          trap 'docker logout' EXIT
+          docker tag website:ci "$image"
+          docker push "$image"
+          echo "WEBSITE_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Deploy website to VPS
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          WEBSITE_PORT: ${{ vars.WEBSITE_PORT || '3000' }}
+          WEBSITE_CONTAINER: ${{ vars.WEBSITE_CONTAINER || 'karobar_website' }}
+        run: |
+          set -euo pipefail
+          [[ "$WEBSITE_PORT" =~ ^[1-9][0-9]{0,4}$ && "$WEBSITE_PORT" -le 65535 ]]
+          [[ "$WEBSITE_CONTAINER" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]]
+          [[ "$WEBSITE_IMAGE" =~ ^[a-z0-9_-]+/karobar_website:[a-f0-9-]+$ ]]
+          umask 077
+          key=$(mktemp)
+          hosts=$(mktemp)
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$hosts"
+          ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
+            "$VPS_USER@$VPS_HOST" "bash -s -- $WEBSITE_IMAGE $WEBSITE_CONTAINER $WEBSITE_PORT" \
+            < .github/scripts/deploy-website.sh
